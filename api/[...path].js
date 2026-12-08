@@ -7,8 +7,9 @@ const DAY = 24 * 60 * 60 * 1000;
 let schemaReady;
 
 function sqlClient() {
-  if (!process.env.DATABASE_URL) throw Object.assign(new Error("Database is not configured. Add DATABASE_URL (a persistent Postgres connection string) in the Vercel project settings, then redeploy."), { status: 503 });
-  return neon(process.env.DATABASE_URL);
+  const connectionString = process.env.BOQ_DB || process.env.DATABASE_URL;
+  if (!connectionString) throw Object.assign(new Error("Database is not configured. Add BOQ_DB (a persistent Postgres connection string) in the Vercel project settings, then redeploy."), { status: 503 });
+  return neon(connectionString);
 }
 async function ensureSchema(sql) {
   if (!schemaReady) schemaReady = Promise.all([
