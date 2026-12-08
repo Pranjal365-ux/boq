@@ -14,9 +14,13 @@ fs.mkdirSync(path.dirname(DB_PATH), { recursive: true });
 const db = new DatabaseSync(DB_PATH);
 db.exec(`PRAGMA journal_mode = WAL;
 CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT NOT NULL);
-CREATE TABLE IF NOT EXISTS quotations (id TEXT PRIMARY KEY, title TEXT NOT NULL, data TEXT NOT NULL, created_at TEXT NOT NULL, updated_at TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS quotations (id TEXT PRIMARY KEY, title TEXT NOT NULL, data TEXT NOT NULL, status TEXT NOT NULL DEFAULT 'draft', archived INTEGER NOT NULL DEFAULT 0, finalized_at TEXT, created_by TEXT, updated_by TEXT, created_at TEXT NOT NULL, updated_at TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS stock (id TEXT PRIMARY KEY, data TEXT NOT NULL, position INTEGER NOT NULL);
-CREATE TABLE IF NOT EXISTS users (id TEXT PRIMARY KEY, email TEXT NOT NULL UNIQUE, display_name TEXT NOT NULL, salt TEXT NOT NULL, password_hash TEXT NOT NULL, is_admin INTEGER NOT NULL DEFAULT 0, active INTEGER NOT NULL DEFAULT 1, created_at TEXT NOT NULL);`);
+CREATE TABLE IF NOT EXISTS users (id TEXT PRIMARY KEY, email TEXT NOT NULL UNIQUE, display_name TEXT NOT NULL, salt TEXT NOT NULL, password_hash TEXT NOT NULL, is_admin INTEGER NOT NULL DEFAULT 0, active INTEGER NOT NULL DEFAULT 1, must_change_password INTEGER NOT NULL DEFAULT 0, created_at TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS password_resets (token_hash TEXT PRIMARY KEY, user_id TEXT NOT NULL, expires_at TEXT NOT NULL, used_at TEXT);`);
+const quoteCols = new Set(db.prepare("PRAGMA table_info(quotations)").all().map(c => c.name));
+for (const [col, def] of [["status", "TEXT NOT NULL DEFAULT 'draft'"], ["archived", "INTEGER NOT NULL DEFAULT 0"], ["finalized_at", "TEXT"], ["created_by", "TEXT"], ["updated_by", "TEXT"]]) if (!quoteCols.has(col)) db.exec(`ALTER TABLE quotations ADD COLUMN ${col} ${def}`);
+const userCols = new Set(db.prepare("PRAGMA table_info(users)").all().map(c => c.name)); if (!userCols.has("must_change_password")) db.exec("ALTER TABLE users ADD COLUMN must_change_password INTEGER NOT NULL DEFAULT 0");
 
 const sessions = new Map();
 const attempts = new Map();
@@ -80,8 +84,18 @@ const server = http.createServer(async (req, res) => {
         const ok = row && typeof body.password === "string" && crypto.timingSafeEqual(derive(body.password, row.salt), Buffer.from(row.password_hash, "hex"));
         if (!ok) return send(res, 401, { error: "Email or password is incorrect." });
         const id = crypto.randomBytes(32).toString("hex");
-        sessions.set(id, { expires: Date.now() + SESSION_MS, user: { id: row.id, email: row.email, name: row.display_name, isAdmin: !!row.is_admin } });
+        sessions.set(id, { expires: Date.now() + SESSION_MS, user: { id: row.id, email: row.email, name: row.display_name, isAdmin: !!row.is_admin,mustChangePassword:!!row.must_change_password } });
         return send(res, 200, { ...sessions.get(id).user, organization: db.prepare("SELECT value FROM settings WHERE key='organization'").get()?.value || "Organization" }, { "Set-Cookie": cookieHeader(id) });
+      }
+      if (req.method === "POST" && url.pathname === "/api/forgot-password") {
+        if (!checkLimit(req)) return send(res, 429, { error: "Too many attempts. Wait 15 minutes and try again." });
+        if (!process.env.RESEND_API_KEY || !process.env.BOQ_FROM_EMAIL) return send(res, 503, { error: "Password recovery email is not configured. Ask your organization admin to enable it." });
+        const b=await readBody(req),email=String(b.email||"").trim().toLowerCase(),row=db.prepare("SELECT id FROM users WHERE email=? AND active=1").get(email);
+        if(row){const token=crypto.randomBytes(32).toString("hex"),expires=new Date(Date.now()+30*60*1000).toISOString();db.prepare("UPDATE password_resets SET used_at=? WHERE user_id=? AND used_at IS NULL").run(new Date().toISOString(),row.id);db.prepare("INSERT INTO password_resets(token_hash,user_id,expires_at) VALUES(?,?,?)").run(crypto.createHash("sha256").update(token).digest("hex"),row.id,expires);const base=(process.env.BOQ_PUBLIC_URL||`http://localhost:${PORT}`).replace(/\/$/,""),link=`${base}/#reset=${token}`;const mail=await fetch("https://api.resend.com/emails",{method:"POST",headers:{Authorization:`Bearer ${process.env.RESEND_API_KEY}`,"Content-Type":"application/json"},body:JSON.stringify({from:process.env.BOQ_FROM_EMAIL,to:[email],subject:"Reset your BOQ Quotation Studio password",html:`<p>A password reset was requested for your BOQ account.</p><p><a href="${link}">Reset password</a></p><p>This link expires in 30 minutes and can only be used once. If you did not request it, ignore this email.</p>`})});if(!mail.ok)return send(res,502,{error:"Could not send the reset email. Ask your admin to check the mail provider settings."})}
+        return send(res,200,{message:"If an active account matches that email, a reset link has been sent."});
+      }
+      if (req.method === "POST" && url.pathname === "/api/reset-password") {
+        const b=await readBody(req);if(typeof b.password!=="string"||b.password.length<12)return send(res,400,{error:"Choose a password with at least 12 characters."});if(typeof b.token!=="string")return send(res,400,{error:"This reset link is invalid or expired. Request a new one."});const hash=crypto.createHash("sha256").update(b.token).digest("hex"),row=db.prepare("SELECT user_id FROM password_resets WHERE token_hash=? AND used_at IS NULL AND expires_at>?").get(hash,new Date().toISOString());if(!row)return send(res,400,{error:"This reset link is invalid or expired. Request a new one."});const salt=crypto.randomBytes(16).toString("hex"),tx=db.transaction(()=>{const mark=db.prepare("UPDATE password_resets SET used_at=? WHERE token_hash=? AND used_at IS NULL AND expires_at>?").run(new Date().toISOString(),hash,new Date().toISOString());if(!mark.changes)throw Error("used");db.prepare("UPDATE users SET salt=?,password_hash=?,must_change_password=0 WHERE id=?").run(salt,derive(b.password,salt).toString("hex"),row.user_id);for(const [sid,s] of sessions)if(s.user.id===row.user_id)sessions.delete(sid)});try{tx()}catch{return send(res,400,{error:"This reset link is invalid or expired. Request a new one."})}return send(res,200,{ok:true});
       }
       if (req.method === "POST" && url.pathname === "/api/logout") {
         const c = cookies(req)[COOKIE]; if (c) sessions.delete(c);
@@ -90,6 +104,7 @@ const server = http.createServer(async (req, res) => {
       const who = session(req);
       if (!who) return send(res, 401, { error: "Please sign in to your organization." });
       const current = who.user;
+      if(current.mustChangePassword&&!['/api/password','/api/logout','/api/me'].includes(url.pathname))return send(res,403,{error:"Change your temporary password before using the workspace."});
       if (! ["GET", "HEAD"].includes(req.method)) {
         const origin = req.headers.origin;
         if (origin && new URL(origin).host !== req.headers.host) return send(res, 403, { error: "Request origin rejected." });
@@ -104,42 +119,51 @@ const server = http.createServer(async (req, res) => {
         const b=await readBody(req),email=String(b.email||"").trim().toLowerCase(),display=cleanName(b.name)||cleanName(email.split("@")[0]);
         if(!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email))return send(res,400,{error:"Enter a valid email address."});
         if(typeof b.password!=="string"||b.password.length<12)return send(res,400,{error:"Set a temporary password with at least 12 characters."});
-        const salt=crypto.randomBytes(16).toString("hex");try{db.prepare("INSERT INTO users(id,email,display_name,salt,password_hash,is_admin,created_at) VALUES(?,?,?,?,?,?,?)").run(crypto.randomUUID(),email,display,salt,derive(b.password,salt).toString("hex"),b.isAdmin?1:0,new Date().toISOString())}catch{return send(res,409,{error:"An account with that email already exists."})}return send(res,201,{ok:true});
+        const salt=crypto.randomBytes(16).toString("hex");try{db.prepare("INSERT INTO users(id,email,display_name,salt,password_hash,is_admin,must_change_password,created_at) VALUES(?,?,?,?,?,?,1,?)").run(crypto.randomUUID(),email,display,salt,derive(b.password,salt).toString("hex"),b.isAdmin?1:0,new Date().toISOString())}catch{return send(res,409,{error:"An account with that email already exists."})}return send(res,201,{ok:true});
       }
       const userMatch=url.pathname.match(/^\/api\/users\/([\w-]+)$/);
       if(userMatch&&req.method==="PATCH"){
-        if(!current.isAdmin)return send(res,403,{error:"Only an organization admin can manage users."});const b=await readBody(req),id=userMatch[1],target=db.prepare("SELECT * FROM users WHERE id=?").get(id);if(!target)return send(res,404,{error:"User not found."});const active=typeof b.active==="boolean"?+b.active:target.active,isAdmin=typeof b.isAdmin==="boolean"?+b.isAdmin:target.is_admin;if(id===current.id&&!active)return send(res,400,{error:"You cannot disable your own account."});if(target.is_admin&&(!active||!isAdmin)&&db.prepare("SELECT COUNT(*) n FROM users WHERE is_admin=1 AND active=1").get().n<=1)return send(res,400,{error:"Keep at least one active admin account."});db.prepare("UPDATE users SET active=?,is_admin=? WHERE id=?").run(active,isAdmin,id);if(!active)for(const [sid,s] of sessions)if(s.user.id===id)sessions.delete(sid);return send(res,200,{ok:true});
+        if(!current.isAdmin)return send(res,403,{error:"Only an organization admin can manage users."});const b=await readBody(req),id=userMatch[1],target=db.prepare("SELECT * FROM users WHERE id=?").get(id);if(!target)return send(res,404,{error:"User not found."});if(typeof b.password==="string"){if(b.password.length<12)return send(res,400,{error:"Set a temporary password with at least 12 characters."});const salt=crypto.randomBytes(16).toString("hex");db.prepare("UPDATE users SET salt=?,password_hash=?,must_change_password=1 WHERE id=?").run(salt,derive(b.password,salt).toString("hex"),id);for(const [sid,s] of sessions)if(s.user.id===id)sessions.delete(sid);return send(res,200,{ok:true})}const active=typeof b.active==="boolean"?+b.active:target.active,isAdmin=typeof b.isAdmin==="boolean"?+b.isAdmin:target.is_admin;if(id===current.id&&!active)return send(res,400,{error:"You cannot disable your own account."});if(target.is_admin&&(!active||!isAdmin)&&db.prepare("SELECT COUNT(*) n FROM users WHERE is_admin=1 AND active=1").get().n<=1)return send(res,400,{error:"Keep at least one active admin account."});db.prepare("UPDATE users SET active=?,is_admin=? WHERE id=?").run(active,isAdmin,id);if(!active)for(const [sid,s] of sessions)if(s.user.id===id)sessions.delete(sid);return send(res,200,{ok:true});
       }
       if(req.method==="POST"&&url.pathname==="/api/password"){
-        const b=await readBody(req),row=db.prepare("SELECT * FROM users WHERE id=?").get(current.id);if(typeof b.password!=="string"||b.password.length<12)return send(res,400,{error:"Choose a password with at least 12 characters."});if(typeof b.oldPassword!=="string"||!crypto.timingSafeEqual(derive(b.oldPassword,row.salt),Buffer.from(row.password_hash,"hex")))return send(res,401,{error:"Current password is incorrect."});const salt=crypto.randomBytes(16).toString("hex");db.prepare("UPDATE users SET salt=?,password_hash=? WHERE id=?").run(salt,derive(b.password,salt).toString("hex"),current.id);for(const [sid,s] of sessions)if(s.user.id===current.id)sessions.delete(sid);return send(res,200,{ok:true},{"Set-Cookie":cookieHeader("",0)});
+        const b=await readBody(req),row=db.prepare("SELECT * FROM users WHERE id=?").get(current.id);if(typeof b.password!=="string"||b.password.length<12)return send(res,400,{error:"Choose a password with at least 12 characters."});if(typeof b.oldPassword!=="string"||!crypto.timingSafeEqual(derive(b.oldPassword,row.salt),Buffer.from(row.password_hash,"hex")))return send(res,401,{error:"Current password is incorrect."});const salt=crypto.randomBytes(16).toString("hex");db.prepare("UPDATE users SET salt=?,password_hash=?,must_change_password=0 WHERE id=?").run(salt,derive(b.password,salt).toString("hex"),current.id);for(const [sid,s] of sessions)if(s.user.id===current.id)sessions.delete(sid);return send(res,200,{ok:true},{"Set-Cookie":cookieHeader("",0)});
       }
       if (req.method === "GET" && url.pathname === "/api/quotes") {
-        const rows = db.prepare("SELECT id,title,created_at,updated_at FROM quotations ORDER BY updated_at DESC").all();
-        return send(res, 200, rows.map(quoteRow));
+        const term=(url.searchParams.get("q")||"").trim().slice(0,120).toLowerCase(),status=url.searchParams.get("status")||"all",sort=url.searchParams.get("sort")||"recent";
+        const rows=db.prepare("SELECT id,title,data,status,archived,created_at,updated_at FROM quotations ORDER BY updated_at DESC").all().map(r=>({...r,data:JSON.parse(r.data)})).filter(r=>{const d=r.data||{},isArchived=!!r.archived;if(status==="archived"?!isArchived:isArchived)return false;if(status==="draft"&&r.status!=="draft"||status==="final"&&r.status!=="final")return false;const search=[r.title,d.project,d.client,d.ref].join(" ").toLowerCase();return !term||search.includes(term)});
+        if(sort==="oldest")rows.reverse();if(sort==="title")rows.sort((a,b)=>a.title.localeCompare(b.title));
+        return send(res,200,rows.map(r=>({...quoteRow(r),status:r.status,archived:!!r.archived,client:r.data?.client||"",ref:r.data?.ref||""})));
       }
       if (req.method === "POST" && url.pathname === "/api/quotes") {
         const body = await readBody(req), data = body.data;
         if (!data || typeof data !== "object") return send(res, 400, { error: "Quotation data is required." });
-        const id = crypto.randomUUID(), now = new Date().toISOString();
+        const id = crypto.randomUUID(), now = new Date().toISOString(), status=body.status==="final"?"final":"draft";
         const title = cleanName(body.title) || cleanName(data.project) || "Untitled quotation";
-        db.prepare("INSERT INTO quotations(id,title,data,created_at,updated_at) VALUES(?,?,?,?,?)").run(id, title, JSON.stringify(data), now, now);
-        return send(res, 201, { id, title, createdAt: now, updatedAt: now });
+        db.prepare("INSERT INTO quotations(id,title,data,status,finalized_at,created_by,updated_by,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?)").run(id,title,JSON.stringify(data),status,status==="final"?now:null,who.user.id,who.user.id,now,now);
+        return send(res, 201, { id, title, status, createdAt: now, updatedAt: now });
       }
       const quoteMatch = url.pathname.match(/^\/api\/quotes\/([\w-]+)$/);
       if (quoteMatch && req.method === "GET") {
         const row = db.prepare("SELECT * FROM quotations WHERE id=?").get(quoteMatch[1]);
-        return row ? send(res, 200, { ...quoteRow(row), data: JSON.parse(row.data) }) : send(res, 404, { error: "Quotation not found." });
+        return row ? send(res, 200, { ...quoteRow(row), status:row.status||"draft",archived:!!row.archived,data: JSON.parse(row.data) }) : send(res, 404, { error: "Quotation not found." });
       }
       if (quoteMatch && req.method === "PUT") {
         const body = await readBody(req);
         if (!body.data || typeof body.data !== "object") return send(res, 400, { error: "Quotation data is required." });
-        const title = cleanName(body.title) || cleanName(body.data.project) || "Untitled quotation", now = new Date().toISOString();
-        const result = db.prepare("UPDATE quotations SET title=?, data=?, updated_at=? WHERE id=?").run(title, JSON.stringify(body.data), now, quoteMatch[1]);
+        const title = cleanName(body.title) || cleanName(body.data.project) || "Untitled quotation", now = new Date().toISOString(),status=body.status==="final"?"final":"draft";
+        const result = db.prepare("UPDATE quotations SET title=?, data=?, status=?, finalized_at=?, updated_by=?, updated_at=? WHERE id=? AND archived=0").run(title, JSON.stringify(body.data),status,status==="final"?(db.prepare("SELECT finalized_at FROM quotations WHERE id=?").get(quoteMatch[1])?.finalized_at||now):null,who.user.id,now,quoteMatch[1]);
         return result.changes ? send(res, 200, { id: quoteMatch[1], title, updatedAt: now }) : send(res, 404, { error: "Quotation not found." });
       }
+      if(quoteMatch&&req.method==="PATCH"){
+        const b=await readBody(req);let result;
+        if(typeof b.archived==="boolean")result=db.prepare("UPDATE quotations SET archived=?,updated_by=?,updated_at=? WHERE id=?").run(+b.archived,who.user.id,new Date().toISOString(),quoteMatch[1]);
+        else if(b.status==="draft"||b.status==="final")result=db.prepare("UPDATE quotations SET status=?,finalized_at=?,updated_by=?,updated_at=? WHERE id=? AND archived=0").run(b.status,b.status==="final"?(db.prepare("SELECT finalized_at FROM quotations WHERE id=?").get(quoteMatch[1])?.finalized_at||new Date().toISOString()):null,who.user.id,new Date().toISOString(),quoteMatch[1]);
+        else return send(res,400,{error:"Unsupported quotation update."});
+        return result.changes?send(res,200,{ok:true}):send(res,404,{error:"Quotation not found."});
+      }
       if (quoteMatch && req.method === "DELETE") {
-        const result = db.prepare("DELETE FROM quotations WHERE id=?").run(quoteMatch[1]);
-        return result.changes ? send(res, 200, { ok: true }) : send(res, 404, { error: "Quotation not found." });
+        const result = db.prepare("DELETE FROM quotations WHERE id=? AND archived=1").run(quoteMatch[1]);
+        return result.changes ? send(res, 200, { ok: true }) : send(res, 409, { error: "Archive the quotation before permanently deleting it." });
       }
       if (req.method === "GET" && url.pathname === "/api/stock") {
         const rows = db.prepare("SELECT data FROM stock ORDER BY position").all();
