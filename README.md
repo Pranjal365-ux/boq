@@ -7,7 +7,7 @@ A shared quotation and BOQ editor for one organization. Team members use the sam
 This project serves the editor as a static page and uses Vercel Functions for its API. The hosted app needs a persistent Postgres database; Vercel's function filesystem is not durable, so the local SQLite database is only for development.
 
 1. Create a Postgres database (Neon is supported) and copy its pooled connection string.
-2. In Vercel Project Settings → Environment Variables, add `BOQ_DB` with that connection string for Production and Preview, then redeploy. The app also accepts `DATABASE_URL` as a fallback.
+2. In Vercel Project Settings → Environment Variables, confirm the Neon connection provides `BOQ_DB_DATABASE_URL` or `BOQ_DB_POSTGRES_URL` for Production. If it provides separate prefixed fields instead, the API can use `BOQ_DB_PGHOST`, `BOQ_DB_PGUSER`, `BOQ_DB_PGPASSWORD`, and `BOQ_DB_PGDATABASE`. The app also accepts a literal `BOQ_DB` connection string or `DATABASE_URL` as fallbacks.
 3. Add `BOQ_SETUP_TOKEN` with a randomly generated secret of at least 24 characters. Keep it private; it protects first-time organization setup.
 4. Open the site, enter the one-time setup key, choose the organization name, and create a strong shared password (12 characters minimum). Setup is one-time.
 5. Keep the database on a persistent plan, configure automated backups, and rotate the organization password if it is exposed. Do not commit database URLs or setup keys.

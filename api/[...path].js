@@ -7,9 +7,12 @@ const DAY = 24 * 60 * 60 * 1000;
 let schemaReady;
 
 function sqlClient() {
-  const connectionString = process.env.BOQ_DB || process.env.DATABASE_URL;
-  if (!connectionString) throw Object.assign(new Error("Database is not configured. Add BOQ_DB (a persistent Postgres connection string) in the Vercel project settings, then redeploy."), { status: 503 });
-  return neon(connectionString);
+  const connectionString = process.env.BOQ_DB_DATABASE_URL || process.env.BOQ_DB_POSTGRES_URL || process.env.BOQ_DB || process.env.DATABASE_URL;
+  if (connectionString) return neon(connectionString);
+  const host = process.env.BOQ_DB_PGHOST, user = process.env.BOQ_DB_PGUSER;
+  const password = process.env.BOQ_DB_PGPASSWORD, database = process.env.BOQ_DB_PGDATABASE;
+  if (host && user && password && database) return neon({ host, user, password, database, port: Number(process.env.BOQ_DB_PGPORT || 5432) });
+  throw Object.assign(new Error("Neon database is not configured. Connect the BOQ_DB resource with its Postgres connection URL, or expose BOQ_DB_PGHOST, BOQ_DB_PGUSER, BOQ_DB_PGPASSWORD, and BOQ_DB_PGDATABASE to this deployment, then redeploy."), { status: 503 });
 }
 async function ensureSchema(sql) {
   if (!schemaReady) schemaReady = Promise.all([
