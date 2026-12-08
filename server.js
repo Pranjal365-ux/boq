@@ -15,7 +15,8 @@ const db = new DatabaseSync(DB_PATH);
 db.exec(`PRAGMA journal_mode = WAL;
 CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS quotations (id TEXT PRIMARY KEY, title TEXT NOT NULL, data TEXT NOT NULL, created_at TEXT NOT NULL, updated_at TEXT NOT NULL);
-CREATE TABLE IF NOT EXISTS stock (id TEXT PRIMARY KEY, data TEXT NOT NULL, position INTEGER NOT NULL);`);
+CREATE TABLE IF NOT EXISTS stock (id TEXT PRIMARY KEY, data TEXT NOT NULL, position INTEGER NOT NULL);
+CREATE TABLE IF NOT EXISTS users (id TEXT PRIMARY KEY, email TEXT NOT NULL UNIQUE, display_name TEXT NOT NULL, salt TEXT NOT NULL, password_hash TEXT NOT NULL, is_admin INTEGER NOT NULL DEFAULT 0, active INTEGER NOT NULL DEFAULT 1, created_at TEXT NOT NULL);`);
 
 const sessions = new Map();
 const attempts = new Map();
@@ -61,31 +62,26 @@ const server = http.createServer(async (req, res) => {
   const url = new URL(req.url, `http://${req.headers.host || "localhost"}`);
   try {
     if (url.pathname.startsWith("/api/")) {
-      if (req.method === "GET" && url.pathname === "/api/status") return send(res, 200, { setupRequired: !authHash(), setupTokenConfigured: process.env.NODE_ENV !== "production" || !!process.env.BOQ_SETUP_TOKEN });
-      if (req.method === "POST" && ["/api/setup", "/api/login"].includes(url.pathname)) {
+      if (req.method === "GET" && url.pathname === "/api/status") {
+        let user = db.prepare("SELECT id FROM users LIMIT 1").get();
+        if (!user && process.env.BOQ_ADMIN_EMAIL && process.env.BOQ_ADMIN_PASSWORD && process.env.BOQ_ADMIN_PASSWORD.length >= 12) {
+          const email = process.env.BOQ_ADMIN_EMAIL.trim().toLowerCase(), salt = crypto.randomBytes(16).toString("hex");
+          db.prepare("INSERT OR IGNORE INTO settings(key,value) VALUES('organization',?)").run(cleanName(process.env.BOQ_ORG_NAME) || "Organization");
+          db.prepare("INSERT OR IGNORE INTO users(id,email,display_name,salt,password_hash,is_admin,created_at) VALUES(?,?,?,?,?,1,?)").run("00000000-0000-4000-8000-000000000001", email, cleanName(email.split("@")[0]), salt, derive(process.env.BOQ_ADMIN_PASSWORD, salt).toString("hex"), new Date().toISOString());
+          user = db.prepare("SELECT id FROM users LIMIT 1").get();
+        }
+        return send(res, 200, { loginReady: !!user, configurationRequired: !user, organization: db.prepare("SELECT value FROM settings WHERE key='organization'").get()?.value || "" });
+      }
+      if (req.method === "POST" && url.pathname === "/api/login") {
         if (!checkLimit(req)) return send(res, 429, { error: "Too many attempts. Wait 15 minutes and try again." });
         const body = await readBody(req);
-        if (url.pathname === "/api/setup") {
-          if (authHash()) return send(res, 409, { error: "Organization setup is already complete. Please sign in." });
-          if (process.env.NODE_ENV === "production" && (!process.env.BOQ_SETUP_TOKEN || process.env.BOQ_SETUP_TOKEN.length < 24)) return send(res, 503, { error: "First-run protection is not configured. Add a random BOQ_SETUP_TOKEN of at least 24 characters before organization setup." });
-          if (process.env.BOQ_SETUP_TOKEN && (typeof body.setupToken !== "string" || body.setupToken.length !== process.env.BOQ_SETUP_TOKEN.length || !crypto.timingSafeEqual(Buffer.from(body.setupToken), Buffer.from(process.env.BOQ_SETUP_TOKEN)))) return send(res, 401, { error: "The setup key is incorrect." });
-          const org = cleanName(body.organization);
-          if (org.length < 2) return send(res, 400, { error: "Enter an organization name (at least 2 characters)." });
-          if (typeof body.password !== "string" || body.password.length < 12) return send(res, 400, { error: "Choose a password with at least 12 characters." });
-          const salt = crypto.randomBytes(16).toString("hex");
-          const hash = derive(body.password, salt).toString("hex");
-          const set = db.prepare("INSERT INTO settings(key,value) VALUES(?,?)");
-          const tx = db.transaction(() => { set.run("organization", org); set.run("password_salt", salt); set.run("password_hash", hash); });
-          try { tx(); } catch { return send(res, 409, { error: "Organization setup is already complete. Please sign in." }); }
-        } else {
-          const salt = db.prepare("SELECT value FROM settings WHERE key='password_salt'").get()?.value;
-          const stored = authHash();
-          const ok = salt && stored && typeof body.password === "string" && crypto.timingSafeEqual(derive(body.password, salt), Buffer.from(stored, "hex"));
-          if (!ok) return send(res, 401, { error: "The organization password is incorrect." });
-        }
+        const email = String(body.email || "").trim().toLowerCase();
+        const row = db.prepare("SELECT * FROM users WHERE email=? AND active=1").get(email);
+        const ok = row && typeof body.password === "string" && crypto.timingSafeEqual(derive(body.password, row.salt), Buffer.from(row.password_hash, "hex"));
+        if (!ok) return send(res, 401, { error: "Email or password is incorrect." });
         const id = crypto.randomBytes(32).toString("hex");
-        sessions.set(id, { expires: Date.now() + SESSION_MS });
-        return send(res, 200, { organization: db.prepare("SELECT value FROM settings WHERE key='organization'").get()?.value }, { "Set-Cookie": cookieHeader(id) });
+        sessions.set(id, { expires: Date.now() + SESSION_MS, user: { id: row.id, email: row.email, name: row.display_name, isAdmin: !!row.is_admin } });
+        return send(res, 200, { ...sessions.get(id).user, organization: db.prepare("SELECT value FROM settings WHERE key='organization'").get()?.value || "Organization" }, { "Set-Cookie": cookieHeader(id) });
       }
       if (req.method === "POST" && url.pathname === "/api/logout") {
         const c = cookies(req)[COOKIE]; if (c) sessions.delete(c);
@@ -93,11 +89,30 @@ const server = http.createServer(async (req, res) => {
       }
       const who = session(req);
       if (!who) return send(res, 401, { error: "Please sign in to your organization." });
+      const current = who.user;
       if (! ["GET", "HEAD"].includes(req.method)) {
         const origin = req.headers.origin;
         if (origin && new URL(origin).host !== req.headers.host) return send(res, 403, { error: "Request origin rejected." });
       }
-      if (req.method === "GET" && url.pathname === "/api/me") return send(res, 200, { organization: db.prepare("SELECT value FROM settings WHERE key='organization'").get()?.value });
+      if (req.method === "GET" && url.pathname === "/api/me") return send(res, 200, { ...current, organization: db.prepare("SELECT value FROM settings WHERE key='organization'").get()?.value || "Organization" });
+      if (req.method === "GET" && url.pathname === "/api/users") {
+        if (!current.isAdmin) return send(res, 403, { error: "Only an organization admin can manage users." });
+        return send(res, 200, db.prepare("SELECT id,email,display_name,is_admin,active,created_at FROM users ORDER BY created_at").all().map(u => ({ id:u.id,email:u.email,name:u.display_name,isAdmin:!!u.is_admin,active:!!u.active,createdAt:u.created_at })));
+      }
+      if (req.method === "POST" && url.pathname === "/api/users") {
+        if (!current.isAdmin) return send(res, 403, { error: "Only an organization admin can manage users." });
+        const b=await readBody(req),email=String(b.email||"").trim().toLowerCase(),display=cleanName(b.name)||cleanName(email.split("@")[0]);
+        if(!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email))return send(res,400,{error:"Enter a valid email address."});
+        if(typeof b.password!=="string"||b.password.length<12)return send(res,400,{error:"Set a temporary password with at least 12 characters."});
+        const salt=crypto.randomBytes(16).toString("hex");try{db.prepare("INSERT INTO users(id,email,display_name,salt,password_hash,is_admin,created_at) VALUES(?,?,?,?,?,?,?)").run(crypto.randomUUID(),email,display,salt,derive(b.password,salt).toString("hex"),b.isAdmin?1:0,new Date().toISOString())}catch{return send(res,409,{error:"An account with that email already exists."})}return send(res,201,{ok:true});
+      }
+      const userMatch=url.pathname.match(/^\/api\/users\/([\w-]+)$/);
+      if(userMatch&&req.method==="PATCH"){
+        if(!current.isAdmin)return send(res,403,{error:"Only an organization admin can manage users."});const b=await readBody(req),id=userMatch[1],target=db.prepare("SELECT * FROM users WHERE id=?").get(id);if(!target)return send(res,404,{error:"User not found."});const active=typeof b.active==="boolean"?+b.active:target.active,isAdmin=typeof b.isAdmin==="boolean"?+b.isAdmin:target.is_admin;if(id===current.id&&!active)return send(res,400,{error:"You cannot disable your own account."});if(target.is_admin&&(!active||!isAdmin)&&db.prepare("SELECT COUNT(*) n FROM users WHERE is_admin=1 AND active=1").get().n<=1)return send(res,400,{error:"Keep at least one active admin account."});db.prepare("UPDATE users SET active=?,is_admin=? WHERE id=?").run(active,isAdmin,id);if(!active)for(const [sid,s] of sessions)if(s.user.id===id)sessions.delete(sid);return send(res,200,{ok:true});
+      }
+      if(req.method==="POST"&&url.pathname==="/api/password"){
+        const b=await readBody(req),row=db.prepare("SELECT * FROM users WHERE id=?").get(current.id);if(typeof b.password!=="string"||b.password.length<12)return send(res,400,{error:"Choose a password with at least 12 characters."});if(typeof b.oldPassword!=="string"||!crypto.timingSafeEqual(derive(b.oldPassword,row.salt),Buffer.from(row.password_hash,"hex")))return send(res,401,{error:"Current password is incorrect."});const salt=crypto.randomBytes(16).toString("hex");db.prepare("UPDATE users SET salt=?,password_hash=? WHERE id=?").run(salt,derive(b.password,salt).toString("hex"),current.id);for(const [sid,s] of sessions)if(s.user.id===current.id)sessions.delete(sid);return send(res,200,{ok:true},{"Set-Cookie":cookieHeader("",0)});
+      }
       if (req.method === "GET" && url.pathname === "/api/quotes") {
         const rows = db.prepare("SELECT id,title,created_at,updated_at FROM quotations ORDER BY updated_at DESC").all();
         return send(res, 200, rows.map(quoteRow));

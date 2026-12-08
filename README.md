@@ -1,18 +1,17 @@
 # BOQ Quotation Studio
 
-A shared quotation and BOQ editor for one organization. Team members use the same organization password and share one quotation library and stock list.
+A shared BOQ and quotation workspace with individual email/password accounts. There is no public sign-up: the first administrator is provisioned from private environment variables, and admins create or disable teammate accounts. All active users share the organization quotation library and stock list.
 
 ## Vercel deployment
 
-This project serves the editor as a static page and uses Vercel Functions for its API. The hosted app needs a persistent Postgres database; Vercel's function filesystem is not durable, so the local SQLite database is only for development.
+The hosted app uses Vercel Functions and persistent Postgres. SQLite is only used for local development.
 
-1. Create a Postgres database (Neon is supported) and copy its pooled connection string.
-2. In Vercel Project Settings → Environment Variables, confirm the Neon connection provides `BOQ_DB_DATABASE_URL` or `BOQ_DB_POSTGRES_URL` for Production. If it provides separate prefixed fields instead, the API can use `BOQ_DB_PGHOST`, `BOQ_DB_PGUSER`, `BOQ_DB_PGPASSWORD`, and `BOQ_DB_PGDATABASE`. The app also accepts a literal `BOQ_DB` connection string or `DATABASE_URL` as fallbacks.
-3. Add `BOQ_SETUP_TOKEN` with a randomly generated secret of at least 24 characters. Keep it private; it protects first-time organization setup.
-4. Open the site, enter the one-time setup key, choose the organization name, and create a strong shared password (12 characters minimum). Setup is one-time.
-5. Keep the database on a persistent plan, configure automated backups, and rotate the organization password if it is exposed. Do not commit database URLs or setup keys.
+1. Connect a Neon Postgres database to the Vercel project. The API accepts `BOQ_DB_DATABASE_URL`, `BOQ_DB_POSTGRES_URL`, the prefixed `BOQ_DB_PGHOST` / `BOQ_DB_PGUSER` / `BOQ_DB_PGPASSWORD` / `BOQ_DB_PGDATABASE` fields, a literal `BOQ_DB` connection string, or `DATABASE_URL`.
+2. Add `BOQ_ADMIN_EMAIL` and `BOQ_ADMIN_PASSWORD` as **Secret** environment variables for Production. The password must be at least 12 characters. Optional `BOQ_ORG_NAME` sets the workspace name.
+3. Redeploy. The first visit to `/api/status` provisions the admin account once using a salted scrypt password hash. The environment password is not used to reset an existing account.
+4. Sign in with that admin email and password. Use **Manage Users** to create or disable accounts. Give each teammate their own email and temporary password using a private channel; no self-registration or invitation email is enabled.
 
-The API creates its Postgres tables automatically. If the database is missing, the sign-in page explains which Vercel setting is needed.
+The API creates its Postgres tables automatically. Configure automated database backups and keep the connection string scoped to the environments that should access that database. Preview deployments should use a separate database if they are enabled.
 
 ## Local development
 
@@ -20,16 +19,16 @@ Requires Node.js 22.5 or later.
 
 ```sh
 npm install
+$env:BOQ_ADMIN_EMAIL="admin@example.com"
+$env:BOQ_ADMIN_PASSWORD="use-a-long-unique-password"
 npm start
 ```
 
-Open `http://localhost:3000`. Local data is saved to `data/boq.sqlite` and is ignored by Git. For local production-mode setup, set a random `BOQ_SETUP_TOKEN` before starting the server.
+On first run, the admin account is created in `data/boq.sqlite`, which is ignored by Git.
 
-## Product capabilities
+## Features
 
-- Shared quotation library with create, update, open, delete, JSON import, and JSON export.
-- Shared stock list with item editing, bulk text/JSON import, JSON export, and starter items.
+- Shared quotation library with create, update, open, disable-account access, JSON import, and JSON export.
+- Shared stock list, item editing, bulk text/JSON import, and starter items.
+- Individual user accounts, admin-only account creation and disabling, per-user password change, salted scrypt password hashes, rate-limited sign-in, and HTTP-only same-site session cookies.
 - Printable A4 quotation preview; use the browser's Print / Save PDF destination for PDF output.
-- Salted scrypt password hashing, HTTP-only same-site session cookies, login rate limiting, protected first-run setup, and write-origin checks.
-
-Every teammate uses the same password, as requested. The system therefore cannot distinguish individual people or provide per-person access controls or attribution. Anyone with the password can view, edit, export, or delete shared quotations and update the shared stock list.
