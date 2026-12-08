@@ -52,9 +52,10 @@ async function handler(req,res){
   // such as /api/status and /api/login do not fall through to session auth.
   const queryPath=Array.isArray(req.query.path)?req.query.path.join('/'):String(req.query.path||'');
   const requestPath=new URL(req.url||'/',`https://${req.headers.host||'localhost'}`).pathname;
-  // Prefer the concrete URL pathname so nested quotation and user routes keep
-  // their IDs even when the platform supplies only a partial catch-all query.
-  let routePath=requestPath.startsWith('/api/')?requestPath:queryPath;
+  // Vercel exposes catch-all segments through `query.path`. Prefer those over
+  // the URL pathname, which can be the generic `/api/[...path]` function path.
+  // Fall back to the concrete URL only when no catch-all path was supplied.
+  let routePath=queryPath||requestPath;
   routePath=routePath.replace(/^\/?api(?=\/|$)/,'');
   routePath=routePath.replace(/^\/+|\/+$/g,'');
   if(routePath==='api')routePath='';
