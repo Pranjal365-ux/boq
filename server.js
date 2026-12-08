@@ -65,12 +65,10 @@ function quoteRow(row) { return { id: row.id, title: row.title, createdAt: row.c
 const server = http.createServer(async (req, res) => {
   const url = new URL(req.url, `http://${req.headers.host || "localhost"}`);
   try {
-    if (url.pathname === "/api/action") {
-      const collection = url.searchParams.get("type") === "quote" ? "quotes" : url.searchParams.get("type") === "user" ? "users" : "";
-      const id = url.searchParams.get("id") || "";
-      if (!collection || !/^[\w-]{1,100}$/.test(id)) return send(res, 400, { error: "Invalid action target." });
-      url.pathname = `/api/${collection}/${encodeURIComponent(id)}`;
-    }
+    const quoteId = url.pathname === "/api/quotes" && req.method !== "POST" ? url.searchParams.get("id") : "";
+    const userId = url.pathname === "/api/users" && req.method === "PATCH" ? url.searchParams.get("id") : "";
+    if (quoteId && /^[\w-]{1,100}$/.test(quoteId)) url.pathname = `/api/quotes/${encodeURIComponent(quoteId)}`;
+    if (userId && /^[\w-]{1,100}$/.test(userId)) url.pathname = `/api/users/${encodeURIComponent(userId)}`;
     if (url.pathname.startsWith("/api/")) {
       if (req.method === "GET" && url.pathname === "/api/status") {
         let user = db.prepare("SELECT id FROM users LIMIT 1").get();
@@ -179,8 +177,16 @@ const server = http.createServer(async (req, res) => {
         const body = await readBody(req);
         if (!Array.isArray(body.items) || body.items.length > 5000) return send(res, 400, { error: "Provide a valid stock list with at most 5,000 items." });
         const put = db.prepare("INSERT INTO stock(id,data,position) VALUES(?,?,?)");
-        const tx = db.transaction(items => { db.exec("DELETE FROM stock"); items.forEach((item, i) => put.run(crypto.randomUUID(), JSON.stringify({ n: cleanName(item.n), s: String(item.s || "").slice(0, 5000), u: cleanName(item.u) || "Nos", r: Number(item.r) || 0 }), i)); db.prepare("INSERT INTO settings(key,value) VALUES('stock_initialized','true') ON CONFLICT(key) DO UPDATE SET value='true'").run(); });
-        tx(body.items);
+        db.exec("BEGIN IMMEDIATE");
+        try {
+          db.exec("DELETE FROM stock");
+          body.items.forEach((item, i) => put.run(crypto.randomUUID(), JSON.stringify({ n: cleanName(item.n), s: String(item.s || "").slice(0, 5000), u: cleanName(item.u) || "Nos", r: Number(item.r) || 0 }), i));
+          db.prepare("INSERT INTO settings(key,value) VALUES('stock_initialized','true') ON CONFLICT(key) DO UPDATE SET value='true'").run();
+          db.exec("COMMIT");
+        } catch (error) {
+          db.exec("ROLLBACK");
+          throw error;
+        }
         return send(res, 200, { ok: true, count: body.items.length });
       }
       return send(res, 404, { error: "API route not found." });
