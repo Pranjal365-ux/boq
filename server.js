@@ -65,6 +65,12 @@ function quoteRow(row) { return { id: row.id, title: row.title, createdAt: row.c
 const server = http.createServer(async (req, res) => {
   const url = new URL(req.url, `http://${req.headers.host || "localhost"}`);
   try {
+    if (url.pathname === "/api/action") {
+      const collection = url.searchParams.get("type") === "quote" ? "quotes" : url.searchParams.get("type") === "user" ? "users" : "";
+      const id = url.searchParams.get("id") || "";
+      if (!collection || !/^[\w-]{1,100}$/.test(id)) return send(res, 400, { error: "Invalid action target." });
+      url.pathname = `/api/${collection}/${encodeURIComponent(id)}`;
+    }
     if (url.pathname.startsWith("/api/")) {
       if (req.method === "GET" && url.pathname === "/api/status") {
         let user = db.prepare("SELECT id FROM users LIMIT 1").get();
