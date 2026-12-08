@@ -1,0 +1,118 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>BOQ & Quotation Builder — White-Label Production Edition</title>
+<meta name="description" content="Create professional white-label Bill of Quantities (BOQ) and quotations with resizable brand logo, dynamic stock price list, single & multi-page A4 layout, customizable Notes font size, and PDF export.">
+<style>
+:root{--bg:#f1f3f6;--card:#fff;--tx:#1b2430;--mu:#667085;--bd:#dde2ea;--ac:#c0392b}
+*{box-sizing:border-box}body{margin:0;font:14px/1.4 system-ui,Segoe UI,Arial,sans-serif;background:var(--bg);color:var(--tx)}
+header{display:flex;flex-wrap:wrap;gap:8px;align-items:center;justify-content:space-between;background:#111827;color:#fff;padding:10px 16px;position:sticky;top:0;z-index:5}
+.brand{display:flex;gap:10px;align-items:center}.logo{background:var(--ac);width:34px;height:34px;border-radius:8px;display:grid;place-items:center;font-weight:700;font-size:12px}
+.brand b{display:block}.brand small{color:#9ca3af}
+button{font:inherit;border:1px solid var(--bd);background:#fff;border-radius:6px;padding:6px 11px;cursor:pointer}
+button:hover{background:#eef1f5}header button{background:#1f2937;color:#fff;border-color:#374151}.pri{background:var(--ac)!important;border-color:var(--ac)!important;color:#fff!important}
+main{display:grid;grid-template-columns:minmax(360px,520px) 1fr;gap:16px;padding:16px;align-items:start}
+@media(max-width:1000px){main{grid-template-columns:1fr}}
+.tabs{display:flex;gap:6px;margin-bottom:10px}.tabs button.on{background:#111827;color:#fff}
+.card{background:var(--card);border:1px solid var(--bd);border-radius:10px;padding:14px;margin-bottom:12px}
+.card h3{margin:0 0 10px;font-size:14px}.g{display:grid;grid-template-columns:1fr 1fr;gap:8px}.g .w{grid-column:1/3}
+label{display:block;font-size:12px;color:var(--mu)}label.ck{display:flex;gap:6px;align-items:center;color:var(--tx);margin:6px 0}
+input,select,textarea{width:100%;font:inherit;padding:6px 8px;border:1px solid var(--bd);border-radius:6px;background:#fff;margin-top:2px}
+input[type=checkbox]{width:auto;margin:0}input[type=color]{padding:0;height:32px}textarea{min-height:64px}
+.row{display:flex;gap:6px;flex-wrap:wrap;align-items:center;margin:6px 0}.mu{color:var(--mu);font-size:12px}
+.li{border:1px solid var(--bd);border-radius:8px;padding:8px;margin-bottom:8px;background:#fafbfc}
+.li .g{grid-template-columns:1fr 1fr 1fr 1fr}.li .w{grid-column:1/5}
+.pv{position:sticky;top:60px}.pvh{display:flex;justify-content:space-between;align-items:center;margin-bottom:8px}
+.wrap{overflow:auto;max-height:calc(100vh - 120px);background:#9aa3b2;padding:14px;border-radius:10px}
+#sheet{width:210mm;min-height:297mm;background:#fff;margin:0 auto;padding:12mm 12mm;color:#111;font-size:11px;transform-origin:top center;
+background-image:repeating-linear-gradient(to bottom,transparent 0,transparent calc(297mm - 1px),#e57373 calc(297mm - 1px),#e57373 297mm);background-color:#fff}
+#sheet.compact{font-size:9.5px;padding:8mm 10mm}
+.hd{display:flex;justify-content:space-between;gap:12px;border-bottom:3px solid var(--ac);padding-bottom:8px}
+.hd .l{display:flex;gap:10px;align-items:center}.hd .l.col{flex-direction:column;align-items:flex-start}
+.hd h1{margin:0;font-size:19px;color:var(--ac)}.hd .r{text-align:right;font-size:10px}.hd .r h2{margin:0;font-size:16px}
+.pd{display:grid;grid-template-columns:1fr 200px;gap:10px;margin:10px 0}.pd table td{padding:2px 4px}.pd .im{border:1px dashed #bbb;height:130px;display:grid;place-items:center;color:#999;font-size:10px;text-align:center;cursor:pointer;overflow:hidden}
+.im img{width:100%;height:100%}.im small{display:block;font-size:9px}
+table.b{width:100%;border-collapse:collapse}table.b th{background:var(--ac);color:#fff;padding:5px;text-align:left;font-size:10px}
+table.b td{border:1px solid #ccc;padding:4px 5px;vertical-align:top}table.b tr{break-inside:avoid}thead{display:table-header-group}
+.n{text-align:right;white-space:nowrap}.tot{margin-left:auto;width:55%;margin-top:6px}.tot td{padding:3px 6px;border-bottom:1px solid #ddd}.tot .gt td{background:#111827;color:#fff;font-weight:700}
+.sc{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin-top:10px}.sc h4,.nt h4{margin:0 0 3px;color:var(--ac);text-transform:uppercase;font-size:10px}
+.sc div,.nt{white-space:pre-wrap}.nt{margin-top:10px}.nt ol{margin:0;padding-left:16px}.ft{margin-top:10px;font-style:italic;font-size:9px;color:#555;border-top:1px solid #ccc;padding-top:4px}
+.modal{position:fixed;inset:0;background:#0007;display:none;place-items:center;z-index:9}.modal.on{display:grid}.modal>div{background:#fff;border-radius:10px;padding:16px;width:min(720px,94vw);max-height:90vh;overflow:auto}
+.sl{display:grid;grid-template-columns:2fr 3fr 60px 80px 30px;gap:4px;margin-bottom:4px}.sl input{margin:0}
+@media print{@page{size:A4;margin:0}body{background:#fff}header,.ed,.pvh,.modal{display:none!important}main{display:block;padding:0}.pv{position:static}.wrap{overflow:visible;max-height:none;padding:0;background:none}
+#sheet{transform:none!important;zoom:1!important;background-image:none;box-shadow:none;margin:0}.pg{break-before:page}}
+</style></head><body>
+<header><div class="brand"><div class="logo">BOQ</div><div><b>BOQ & Quotation Studio</b><small>White-Label</small></div></div>
+<div class="row"><button onclick="document.querySelector('.pv').scrollIntoView()">Preview A4</button><button onclick="newQ()">New Quote</button><button onclick="saveD()">Save Draft</button><button onclick="loadD()">Load Draft</button><button onclick="print()">Print / Save PDF</button><button class="pri" onclick="print()">Download PDF</button></div></header>
+<main><div class="ed"><div class="tabs"><button id="t1" class="on" onclick="tab(1)">Quotation Editor</button><button id="t2" onclick="tab(2)">Stock Price List <span id="sc">0 items</span></button></div>
+<div id="p1"></div>
+<div id="p2" hidden>
+<div class="card"><h3>Add New Stock Item</h3><div class="g"><label>Item Name<input id="sn"></label><label>Default Unit<input id="su" value="Sqm"></label><label>Unit Rate<input id="sr" type="number"></label><label>Default Specification<input id="ss"></label></div><div class="row"><button class="pri" onclick="addS()">+ Add to Stock Price List</button></div></div>
+<div class="card"><h3>Bulk Paste / Quick Import</h3><div class="mu">One item per line: <code>Name | Specification | Unit | Rate</code> (or JSON array)</div><textarea id="bulk"></textarea>
+<div class="row"><button onclick="imp()">Import Pasted Items</button><button onclick="impJ()">Import JSON</button><button onclick="expJ()">Export JSON</button><button onclick="rst()">Reset Starter</button></div></div>
+<div class="card"><h3>Manage Stock Price List</h3><div id="sl"></div></div></div></div>
+<div class="pv"><div class="pvh"><b>Live A4 Preview <span class="mu">(Click + ADD LOGO or image slot directly)</span></b><div class="row"><span id="pgc" class="mu">1 Page (A4)</span><button onclick="zm(.7)">70%</button><button onclick="zm(.85)">85%</button><button onclick="zm(1)">100%</button></div></div><div class="wrap"><div id="sheet"></div></div></div></main>
+<input type="file" id="fl" accept="image/*" hidden><input type="file" id="fi" accept="image/*" hidden>
+<script>
+const $=s=>document.querySelector(s),esc=s=>String(s??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const STARTER=[{n:'ACP Cladding',s:'4mm Aluminium Composite Panel, PVDF coated, with sub-frame',u:'Sqm',r:2800},{n:'Structural Glazing',s:'6mm toughened glass with structural silicone',u:'Sqm',r:4500},{n:'Aluminium Louvers',s:'Extruded aluminium fins, powder coated',u:'Rmt',r:1800},{n:'Skylight Frame',s:'Aluminium skylight with 8+1.52+8 laminated glass',u:'Sqm',r:7200},{n:'Aluminium Window',s:'Thermally broken, double glazed',u:'Sqm',r:5200},{n:'Fabrication Labour',s:'Fabrication and installation labour',u:'Lot',r:25000}];
+const DEF={logo:'',img:'',logoH:52,logoW:220,logoPlace:'side',accent:'#c0392b',showName:true,company:'Your Company Name',tagline:'Facade & Glazing Solutions',docTitle:'Bill of Quantities & Quotation',division:'Facade Division',subtitle:'Design • Supply • Installation',address:'City, State',website:'',phone:'',email:'',gstin:'',project:'',client:'',site:'',ref:'',date:new Date().toISOString().slice(0,10),rev:'R0',imgFit:'cover',caption:'',layout:'auto',notesP2:false,currency:'₹',taxLabel:'GST',taxRate:18,discType:'none',discVal:0,subLabel:'Sub Total',footNote:'E.&O.E. — Errors and omissions excepted.',incl:'Supply of materials\nFabrication\nInstallation at site',excl:'Civil works\nScaffolding\nPower & water at site',notesSize:9.5,items:[],clauses:['Prices are valid for 30 days from the date of quotation.','50% advance with order, balance against delivery.','Delivery within 4-6 weeks from approved drawings.']};
+let S=structuredClone(DEF),ST=[];
+try{ST=JSON.parse(localStorage.getItem('boq_stock')||'null')||structuredClone(STARTER)}catch(e){ST=structuredClone(STARTER)}
+const sec=[['1. Company Branding & Logo',[['company','Company Name'],['tagline','Tagline (Optional)'],['docTitle','Document Title'],['division','System / Division Label'],['subtitle','Specialty Subtitle'],['address','Address / City'],['website','Website'],['phone','Phone (Optional)'],['email','Email (Optional)'],['gstin','GSTIN (Optional)']],'logo'],
+['2. Project Details & Elevation Image',[['project','Project Name'],['client','Client Name'],['site','Site Location'],['ref','BOQ Reference No.','ref'],['date','Date','date'],['rev','Revision']],'img'],
+['3. Bill of Quantities (Line Items)',[],'items'],
+['4. Page Layout (1-Page / 2-Page PDF)',[['layout','Page Fit & Spacing Mode','sel',[['auto','Auto Multi-Page (Flows cleanly to 2+ Pages)'],['compact','Compact Mode (Tighter spacing to fit 1 Page)']]],['notesP2','Start Notes & Terms on Page 2 (clean 2-page split)','chk']],'<div class="mu">Live preview shows dashed Page 1 / Page 2 break guides. In PDF & Print, table headers repeat across pages without cutting rows.</div>'],
+['5. Currency, Tax (GST) & Discount',[['currency','Currency','sel',[['₹','₹ INR (Indian)'],['$','$ USD'],['€','€ EUR'],['£','£ GBP'],['AED','AED']]],['taxLabel','Tax Label'],['taxRate','Tax Rate (%)','num'],['discType','Discount Type','sel',[['none','No Discount'],['pct','Percentage (%)'],['flat','Flat Amount']]],['discVal','Discount Value','num'],['subLabel','Subtotal Row Label'],['footNote','Footer Note (E.&O.E.)','area']]],
+['6. Scope of Work',[['incl','Included','area'],['excl','Excluded','area']]],
+['7. Notes & Terms (Font Size & Clauses)',[['notesSize','Notes & Terms Font Size (px)','num']],'clauses']];
+function fld(f){const[k,l,t,o]=f,v=S[k];const set=`oninput="S.${k}=${t=='num'?'+this.value||0':'this.value'};up()"`;
+if(t=='chk')return`<label class="ck w"><input type="checkbox" ${v?'checked':''} onchange="S.${k}=this.checked;up()">${l}</label>`;
+if(t=='sel')return`<label>${l}<select onchange="S.${k}=this.value;up()">${o.map(x=>`<option value="${esc(x[0])}" ${x[0]==v?'selected':''}>${x[1]}</option>`).join('')}</select></label>`;
+if(t=='area')return`<label class="w">${l}<textarea ${set}>${esc(v)}</textarea></label>`;
+if(t=='ref')return`<label>${l}<div class="row" style="margin:0;flex-wrap:nowrap"><input value="${esc(v)}" ${set} id="refi"><button onclick="S.ref=gen();ed();up()">↻</button></div></label>`;
+return`<label>${l}<input type="${t=='date'?'date':t=='num'?'number':'text'}" value="${esc(v)}" ${set}></label>`}
+function ed(){$('#p1').innerHTML=sec.map(([h,fs,x])=>{let e='';
+if(x=='logo')e=`<div class="row"><button onclick="$('#fl').click()">+ Upload Brand Logo</button><button onclick="S.logo='';up()">Remove Logo</button></div><div class="g"><label>Logo Size (Height) ${S.logoH}px<input type="range" min="20" max="140" value="${S.logoH}" oninput="S.logoH=+this.value;up()"></label><label>Logo Max Width ${S.logoW}px<input type="range" min="60" max="400" value="${S.logoW}" oninput="S.logoW=+this.value;up()"></label>
+<label>Logo Placement<select onchange="S.logoPlace=this.value;up()"><option value="side" ${S.logoPlace=='side'?'selected':''}>Side-by-side with Name</option><option value="above" ${S.logoPlace=='above'?'selected':''}>Above Company Name</option></select></label><label>Brand Accent Colour<input type="color" value="${S.accent}" oninput="S.accent=this.value;up()"></label></div><label class="ck"><input type="checkbox" ${S.showName?'checked':''} onchange="S.showName=this.checked;up()">Show Company Name & Tagline beside logo</label>`;
+if(x=='img')e=`<div class="row"><button onclick="$('#fi').click()">+ Upload Project Image</button><button onclick="S.img='';up()">Remove Image</button></div><div class="g"><label>Image Fit Mode<select onchange="S.imgFit=this.value;up()"><option value="cover" ${S.imgFit=='cover'?'selected':''}>Cover (Fill Frame)</option><option value="contain" ${S.imgFit=='contain'?'selected':''}>Contain (Show Full Image)</option></select></label><label>Image Caption (Optional)<input value="${esc(S.caption)}" oninput="S.caption=this.value;up()"></label></div>`;
+if(x=='items')e=`<div id="its"></div><button class="pri" onclick="S.items.push({n:'',s:'',u:'Sqm',q:1,r:0});items();up()">+ Add Line Item</button>`;
+if(x=='clauses')e=`<div class="row"><button onclick="S.notesSize=Math.max(7,S.notesSize-.5);ed();up()">A−</button><button onclick="S.notesSize=Math.min(16,S.notesSize+.5);ed();up()">A+</button>${[[8,'Compact'],[9.5,'Standard'],[11,'Large'],[12.5,'XL']].map(a=>`<button onclick="S.notesSize=${a[0]};ed();up()">${a[1]} (${a[0]}px)</button>`).join('')}</div><div id="cl"></div><button class="pri" onclick="S.clauses.push('');cls();up()">+ Add Clause</button>`;
+return`<div class="card"><h3>${h}</h3><div class="g">${fs.map(fld).join('')}</div>${x&&x[0]=='<'?x:e}</div>`}).join('');items();cls()}
+function items(){const el=$('#its');if(!el)return;el.innerHTML=S.items.map((it,i)=>`<div class="li"><div class="g"><label class="w">Item<div class="row" style="margin:0;flex-wrap:nowrap"><input value="${esc(it.n)}" oninput="S.items[${i}].n=this.value;up()" placeholder="Item name"><select style="width:140px" onchange="pick(${i},this.value)"><option value="">Stock…</option>${ST.map((s,j)=>`<option value="${j}">${esc(s.n)}</option>`).join('')}</select><button onclick="S.items.splice(${i},1);items();up()">✕</button></div></label>
+<label class="w">Specification<textarea oninput="S.items[${i}].s=this.value;up()">${esc(it.s)}</textarea></label>
+<label>Unit<input value="${esc(it.u)}" oninput="S.items[${i}].u=this.value;up()"></label><label>Qty<input type="number" value="${it.q}" oninput="S.items[${i}].q=+this.value||0;up()"></label><label>Rate<input type="number" value="${it.r}" oninput="S.items[${i}].r=+this.value||0;up()"></label><label>Amount<input disabled value="${(it.q*it.r).toFixed(2)}"></label></div></div>`).join('')}
+function pick(i,j){if(j==='')return;const s=ST[j];Object.assign(S.items[i],{n:s.n,s:s.s,u:s.u,r:s.r});items();up()}
+function cls(){const el=$('#cl');if(el)el.innerHTML=S.clauses.map((c,i)=>`<div class="row" style="flex-wrap:nowrap"><input value="${esc(c)}" oninput="S.clauses[${i}]=this.value;up()"><button onclick="S.clauses.splice(${i},1);cls();up()">✕</button></div>`).join('')}
+const gen=()=>'BOQ-'+new Date().getFullYear()+'-'+String(Math.floor(Math.random()*9000)+1000);
+const fmt=n=>(+n).toLocaleString('en-IN',{minimumFractionDigits:2,maximumFractionDigits:2});
+function up(){const c=S.currency,sub=S.items.reduce((a,i)=>a+i.q*i.r,0);let d=S.discType=='pct'?sub*S.discVal/100:S.discType=='flat'?S.discVal:0;d=Math.min(d,sub);const tx=(sub-d)*S.taxRate/100,gt=sub-d+tx,m=n=>c+' '+fmt(n);
+const sh=$('#sheet');sh.className=S.layout=='compact'?'compact':'';sh.style.setProperty('--ac',S.accent);
+const ln=S.logo?`<img src="${S.logo}" style="height:${S.logoH}px;max-width:${S.logoW}px;object-fit:contain">`:`<button onclick="$('#fl').click()" style="border:1px dashed #aaa">+ ADD LOGO</button>`;
+const nm=S.showName?`<div><h1>${esc(S.company)}</h1><div>${esc(S.tagline)}</div></div>`:'';
+const ct=[S.address,S.website,S.phone,S.email,S.gstin&&'GSTIN: '+S.gstin].filter(Boolean).map(esc).join(' • ');
+const meta=[['Project',S.project],['Client',S.client],['Site',S.site],['Ref No.',S.ref],['Date',S.date],['Revision',S.rev]];
+const rows=S.items.map((it,i)=>`<tr><td>${i+1}</td><td><b>${esc(it.n)}</b><div style="white-space:pre-wrap;color:#444">${esc(it.s)}</div></td><td>${esc(it.u)}</td><td class="n">${it.q}</td><td class="n">${fmt(it.r)}</td><td class="n">${fmt(it.q*it.r)}</td></tr>`).join('')||'<tr><td colspan="6" style="text-align:center;color:#999;padding:14px">No line items yet</td></tr>';
+const li=t=>t.split('\n').filter(x=>x.trim()).map(x=>'• '+esc(x)).join('\n');
+sh.innerHTML=`<div class="hd"><div class="l ${S.logoPlace=='above'?'col':''}">${ln}${nm}</div><div class="r"><h2>${esc(S.docTitle)}</h2><b>${esc(S.division)}</b><div>${esc(S.subtitle)}</div><div>${ct}</div></div></div>
+<div class="pd"><table>${meta.map(m=>`<tr><td><b>${m[0]}</b></td><td>${esc(m[1])}</td></tr>`).join('')}</table><div><div class="im" onclick="$('#fi').click()">${S.img?`<img src="${S.img}" style="object-fit:${S.imgFit}">`:'<span>+ Add Project Image<small>Elevation / Render</small></span>'}</div>${S.caption?`<div style="font-size:9px;text-align:center">${esc(S.caption)}</div>`:''}</div></div>
+<table class="b"><thead><tr><th style="width:28px">#</th><th>Description</th><th>Unit</th><th class="n">Qty</th><th class="n">Rate</th><th class="n">Amount</th></tr></thead><tbody>${rows}</tbody></table>
+<table class="tot"><tr><td>${esc(S.subLabel)}</td><td class="n">${m(sub)}</td></tr>${d?`<tr><td>Discount${S.discType=='pct'?' ('+S.discVal+'%)':''}</td><td class="n">− ${m(d)}</td></tr>`:''}<tr><td>${esc(S.taxLabel)} @ ${S.taxRate}%</td><td class="n">${m(tx)}</td></tr><tr class="gt"><td>Grand Total</td><td class="n">${m(gt)}</td></tr></table>
+<div class="sc"><div><h4>Included</h4>${li(S.incl)}</div><div><h4>Excluded</h4>${li(S.excl)}</div></div>
+<div class="nt ${S.notesP2?'pg':''}" style="font-size:${S.notesSize}px"><h4>Notes & Terms</h4><ol>${S.clauses.filter(Boolean).map(c=>`<li>${esc(c)}</li>`).join('')}</ol></div><div class="ft">${esc(S.footNote)}</div>`;
+$('#pgc').textContent=Math.ceil(sh.scrollHeight/(297*3.7795)-.02)>1?'2+ Pages (A4)':'1 Page (A4)';$('#sc').textContent=ST.length+' items'}
+function zm(z){$('#sheet').style.zoom=z}
+function tab(n){$('#p1').hidden=n!=1;$('#p2').hidden=n!=2;$('#t1').className=n==1?'on':'';$('#t2').className=n==2?'on':'';if(n==2)stock()}
+function sv(){try{localStorage.setItem('boq_stock',JSON.stringify(ST))}catch(e){}$('#sc').textContent=ST.length+' items'}
+function stock(){$('#sl').innerHTML=ST.map((s,i)=>`<div class="sl"><input value="${esc(s.n)}" oninput="ST[${i}].n=this.value;sv()"><input value="${esc(s.s)}" oninput="ST[${i}].s=this.value;sv()"><input value="${esc(s.u)}" oninput="ST[${i}].u=this.value;sv()"><input type="number" value="${s.r}" oninput="ST[${i}].r=+this.value;sv()"><button onclick="ST.splice(${i},1);sv();stock();items()">✕</button></div>`).join('');sv()}
+function addS(){if(!$('#sn').value)return;ST.push({n:$('#sn').value,s:$('#ss').value,u:$('#su').value,r:+$('#sr').value||0});$('#sn').value=$('#ss').value='';stock();items()}
+function imp(){$('#bulk').value.split('\n').filter(l=>l.trim()).forEach(l=>{const p=l.split('|').map(x=>x.trim());ST.push({n:p[0],s:p[1]||'',u:p[2]||'Nos',r:+p[3]||0})});$('#bulk').value='';stock();items()}
+function impJ(){try{const a=JSON.parse($('#bulk').value);ST.push(...a);$('#bulk').value='';stock();items()}catch(e){alert('Invalid JSON')}}
+function expJ(){$('#bulk').value=JSON.stringify(ST,null,1)}
+function rst(){if(confirm('Reset stock list to starter items?')){ST=structuredClone(STARTER);stock();items()}}
+function newQ(){if(confirm('Start a new quote? Unsaved changes will be lost.')){S=structuredClone(DEF);S.ref=gen();ed();up()}}
+function saveD(){try{localStorage.setItem('boq_draft',JSON.stringify(S));alert('Draft saved')}catch(e){alert('Could not save')}}
+function loadD(){try{const d=localStorage.getItem('boq_draft');if(!d)return alert('No draft found');S=JSON.parse(d);ed();up()}catch(e){alert('Could not load')}}
+function rd(inp,k){inp.onchange=()=>{const f=inp.files[0];if(!f)return;const r=new FileReader();r.onload=()=>{S[k]=r.result;up()};r.readAsDataURL(f);inp.value=''}}
+rd($('#fl'),'logo');rd($('#fi'),'img');S.ref=gen();ed();up();zm(.85);
+</script></body></html>
