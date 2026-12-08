@@ -52,7 +52,9 @@ async function handler(req,res){
   // such as /api/status and /api/login do not fall through to session auth.
   const queryPath=Array.isArray(req.query.path)?req.query.path.join('/'):String(req.query.path||'');
   const requestPath=new URL(req.url||'/',`https://${req.headers.host||'localhost'}`).pathname;
-  let routePath=queryPath||requestPath;
+  // Prefer the concrete URL pathname so nested quotation and user routes keep
+  // their IDs even when the platform supplies only a partial catch-all query.
+  let routePath=requestPath.startsWith('/api/')?requestPath:queryPath;
   routePath=routePath.replace(/^\/?api(?=\/|$)/,'');
   routePath=routePath.replace(/^\/+|\/+$/g,'');
   if(routePath==='api')routePath='';
@@ -186,7 +188,7 @@ async function handler(req,res){
     else return json(res,400,{error:'Unsupported quotation update.'});
     return rows.length?json(res,200,{ok:true}):json(res,404,{error:'Quotation not found.'});
   }
-  if(q&&req.method==='DELETE'){const rows=await sql`DELETE FROM boq_quotations WHERE id=${q[1]} AND archived=true RETURNING id`;return rows.length?json(res,200,{ok:true}):json(res,409,{error:'Archive the quotation before permanently deleting it.'})}
+  if(q&&req.method==='DELETE'){const rows=await sql`DELETE FROM boq_quotations WHERE id=${q[1]} AND (status='draft' OR archived=true) RETURNING id`;return rows.length?json(res,200,{ok:true}):json(res,409,{error:'Only drafts or archived quotations can be permanently deleted. Archive a final quotation first.'})}
   if(route==='/stock'&&req.method==='GET'){const [rows,marker]=await Promise.all([sql`SELECT data FROM boq_stock ORDER BY position`,sql`SELECT value FROM boq_settings WHERE key='stock_initialized'`]);return json(res,200,{items:rows.map(r=>r.data),initialized:marker[0]?.value==='true'})}
   if(route==='/stock'&&req.method==='PUT'){
     const b=body(req);if(!Array.isArray(b.items)||b.items.length>5000)return json(res,400,{error:'Provide a valid stock list with at most 5,000 items.'});

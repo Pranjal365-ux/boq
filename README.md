@@ -29,8 +29,8 @@ On first run, the admin account is created in `data/boq.sqlite`, which is ignore
 
 ## Features
 
-- Shared quotation library with create, update, open, archive/restore, JSON import, and JSON export.
-- Draft/final states, search by title/project/client/reference, sorting, duplicate, archive/restore, and permanent delete from the archive.
-- Shared stock list, item editing, bulk text/JSON import, and starter items.
+- Shared quotation library with create, update, open, archive/restore, and permanent deletion of drafts or archived quotations.
+- Draft/final states, search by title/project/client/reference, sorting, duplicate, archive/restore, and safe delete rules for final quotations.
+- Shared stock list, item editing, line-based bulk add, and starter items.
 - Individual user accounts, admin-only account creation and disabling, first-login password changes, self-service email recovery when mail is configured, salted scrypt password hashes, rate-limited sign-in/recovery, and HTTP-only same-site session cookies.
-- Printable A4 quotation preview; use the browser's Print / Save PDF destination for PDF output.
+- Live A4 quotation preview; use the browser's Print / Save PDF destination for PDF output.

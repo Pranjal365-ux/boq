@@ -162,8 +162,8 @@ const server = http.createServer(async (req, res) => {
         return result.changes?send(res,200,{ok:true}):send(res,404,{error:"Quotation not found."});
       }
       if (quoteMatch && req.method === "DELETE") {
-        const result = db.prepare("DELETE FROM quotations WHERE id=? AND archived=1").run(quoteMatch[1]);
-        return result.changes ? send(res, 200, { ok: true }) : send(res, 409, { error: "Archive the quotation before permanently deleting it." });
+        const result = db.prepare("DELETE FROM quotations WHERE id=? AND (status='draft' OR archived=1)").run(quoteMatch[1]);
+        return result.changes ? send(res, 200, { ok: true }) : send(res, 409, { error: "Only drafts or archived quotations can be permanently deleted. Archive a final quotation first." });
       }
       if (req.method === "GET" && url.pathname === "/api/stock") {
         const rows = db.prepare("SELECT data FROM stock ORDER BY position").all();
