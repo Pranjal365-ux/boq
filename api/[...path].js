@@ -47,7 +47,16 @@ function hashPassword(p,s){return crypto.scryptSync(p,s,64,{N:16384,r:8,p:1}).to
 function tokenHash(token){return crypto.createHash('sha256').update(token).digest('hex')}
 async function handler(req,res){
   const sql=sqlClient(); await ensureSchema(sql);
-  const route='/'+(Array.isArray(req.query.path)?req.query.path.join('/'):String(req.query.path||''));
+  // Vercel's catch-all route normally provides `query.path`, but some runtime
+  // configurations omit it. Fall back to the request pathname so public routes
+  // such as /api/status and /api/login do not fall through to session auth.
+  const queryPath=Array.isArray(req.query.path)?req.query.path.join('/'):String(req.query.path||'');
+  const requestPath=new URL(req.url||'/',`https://${req.headers.host||'localhost'}`).pathname;
+  let routePath=queryPath||requestPath;
+  routePath=routePath.replace(/^\/?api(?=\/|$)/,'');
+  routePath=routePath.replace(/^\/+|\/+$/g,'');
+  if(routePath==='api')routePath='';
+  const route='/'+routePath;
   if(route==='/status'&&req.method==='GET'){
     let users=await sql`SELECT id FROM boq_users LIMIT 1`;
     if(!users.length){
